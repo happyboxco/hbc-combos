@@ -79,6 +79,7 @@ input[type=range]{width:100%;accent-color:var(--pink)}
 .spin{width:18px;height:18px;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite;display:none}
 .busy .spin{display:inline-block}
 @keyframes sp{to{transform:rotate(360deg)}}
+body.dinnerOff #dinnerCard .mealBody{display:none}
 .pill{display:inline-block;font:800 11px Mont,system-ui;padding:2px 8px;border-radius:20px;background:#ece7ff;color:var(--violet);margin-left:4px;vertical-align:middle}
 .pill.wk{background:#fff0d6;color:#b36200}
 #logView{font:12.5px/1.45 ui-monospace,monospace;max-height:220px;overflow:auto;background:#f6f3ff;border-radius:8px;padding:8px;white-space:pre-wrap}
@@ -168,6 +169,13 @@ input[type=range]{width:100%;accent-color:var(--pink)}
     <h2>Order times</h2>
     <label class="f">Lunch</label><input type="text" id="s_lunchTimes">
     <label class="f">Dinner</label><input type="text" id="s_dinnerTimes">
+  </div>
+  <div class="card">
+    <h2>Kitchen-off evening message <span class="tag">used on Sundays</span></h2>
+    <label class="f">Big line</label><input type="text" id="s_offTitle">
+    <label class="f">Second line</label><input type="text" id="s_offSub">
+    <label class="f">Small line</label><input type="text" id="s_offNote">
+    <label class="f">In the thali Dinner boxes (use a new line for a second line)</label><textarea id="s_offThali" rows="2"></textarea>
   </div>
   <div class="card">
     <h2>Callouts <span class="tag">one per line, used in rotation</span></h2>
@@ -315,7 +323,11 @@ const DEFAULT_SETTINGS = {
   dinnerTimes:"Order by 6:00pm · Delivery by 8:00pm",
   callouts:["Exam fuel, sorted ⚡","Pet bhar ke, jeb bacha ke! 😋","Budget bites, full vibes ✨","Ghar ka swaad, student price 🏠","No cap, it's tasty 🔥","Hunger? Busted. ✅","Mummy-approved, wallet-approved 💛","Fuel for the grind 💪","Assignment done? Treat yourself 📚","Lunch break = best break 😎","Your daily dose of desi 🍛","Late-night cravings? Dinner's here 🌙","Hostel food? Never again 🙅","Tasty, filling, affordable 🙌"],
   usp:["High quality staples & veggies","Sunflower oil","Sendha namak","Home made","No artificial flavours or Ajinomoto"],
-  hbcRepo:"hbc-menu"
+  hbcRepo:"hbc-menu",
+  offTitle:"Chef's off duty 😴",
+  offSub:"Sunday evenings are HBC chill time",
+  offNote:"Happy Box Co enjoys its off time · Back Monday!",
+  offThali:"Kitchen's off 😴\nSee you Monday!"
 };
 
 /* ================= layout (design pixels, 1080 x 1920) ================= */
@@ -464,6 +476,8 @@ function mealHTML(m){
   const p=m[0]+"_";
   return `<div class="card" id="${m}Card">
     <h2>${MEAL_LABEL[m]}</h2>
+    ${m==="dinner"?`<label class="sw" style="border:0;padding:0 0 6px"><span><b>Kitchen off this evening</b><br><small style="color:#6b6488">On automatically on Sundays. Shows your "off time" message instead of dinner.</small></span><input type="checkbox" id="dinnerOff"></label>`:""}
+    <div class="mealBody">
     <label class="f">Today's HBC ${m} dishes</label>
     <div class="dishes">${[0,1,2,3,4].map(i=>`<input type="text" class="dish" data-m="${m}" data-i="${i}" list="nameList" placeholder="Dish ${i+1}">`).join("")}</div>
     <h3>Hunger Buster Combo</h3>
@@ -481,6 +495,7 @@ function mealHTML(m){
     <div class="grid2"><div><label class="f">Veg curry or dry veg</label><select id="${p}annaSabzi"></select></div><div><label class="f">Dal</label><select id="${p}annaDal"></select></div></div>
     <h3>Sampoorna Thali</h3>
     <div class="grid2"><div><label class="f">Sabzi 1</label><select id="${p}sampoS1"></select></div><div><label class="f">Sabzi 2</label><select id="${p}sampoS2"></select></div></div><label class="f">Dal</label><select id="${p}sampoDal"></select>
+    </div>
   </div>`;
 }
 const FIELDS=["main","side","named","price","annaSabzi","annaDal","sampoS1","sampoS2","sampoDal"];
@@ -557,7 +572,9 @@ function fillMeal(m,st){
   $("#"+p+"price").value=draft[m].price||"";
   refreshMeal(m);
 }
-function saveDraft(){ if(!draft) return; MEALS.forEach(readMeal); draft.callout=$("#callout").value; draft.calloutOn=$("#calloutOn").checked; draft.date=$("#date").value; ls.set("draft",draft); }
+function setDinnerOff(on){ draft.dinnerOff=!!on; $("#dinnerOff").checked=!!on; document.body.classList.toggle("dinnerOff",!!on); }
+const isSunday=iso=>new Date(iso+"T12:00:00").getDay()===0;
+function saveDraft(){ if(!draft) return; MEALS.forEach(readMeal); draft.dinnerOff=$("#dinnerOff").checked; draft.callout=$("#callout").value; draft.calloutOn=$("#calloutOn").checked; draft.date=$("#date").value; ls.set("draft",draft); }
 function calloutFor(iso){ const q=S().callouts.filter(Boolean); if(!q.length) return ""; const day=Math.floor(new Date(iso+"T12:00:00")/86400000); return q[((day%q.length)+q.length)%q.length]; }
 function loadFromHbc({quiet}={}){
   const h=readHbcMenu(), st=$("#hbcStatus"), today=$("#date").value;
@@ -590,6 +607,32 @@ function drawDate(ctx,iso){
   ctx.font=`800 18px ${FF.mont}`; setLS(ctx,3); ctx.fillText(small,-w/2+22,-h/2+32); setLS(ctx,0);
   ctx.font=`900 34px ${FF.mont}`; ctx.fillText(big,-w/2+22,-h/2+68);
   ctx.restore();
+}
+function drawOffTicket(ctx,i){
+  const L=LY.tickets[i], y=L.y, x=40, w=1000, h=LY.ticketH, s=S();
+  ctx.save(); ctx.shadowColor=L.glow; ctx.shadowBlur=26; rr(ctx,x+2,y+2,w-4,h-4,28); ctx.fillStyle=C.card; ctx.fill(); ctx.restore();
+  ctx.save(); rr(ctx,x+2,y+2,w-4,h-4,28); ctx.lineWidth=4; ctx.setLineDash([18,12]); ctx.strokeStyle=L.accent; ctx.stroke(); ctx.restore();
+  ctx.beginPath(); ctx.arc(x-2,y+110,22,0,Math.PI*2); ctx.fillStyle=C.ink; ctx.fill();
+  // sleepy moon with zzz in the photo spot
+  const cx=66+120, cy=y+114;
+  const g=ctx.createRadialGradient(cx,cy,10,cx,cy,110); g.addColorStop(0,"#5b3fd6"); g.addColorStop(1,"#1d1340");
+  ctx.beginPath(); ctx.arc(cx,cy,104,0,Math.PI*2); ctx.fillStyle=g; ctx.fill(); ctx.lineWidth=5; ctx.strokeStyle="#fff"; ctx.stroke();
+  ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,101,0,Math.PI*2); ctx.clip();
+  ctx.beginPath(); ctx.arc(cx-14,cy+10,60,0,Math.PI*2); ctx.fillStyle="#ffd23f"; ctx.fill();          // moon
+  ctx.beginPath(); ctx.arc(cx+12,cy-12,52,0,Math.PI*2); ctx.fillStyle=g; ctx.fill();                  // bite out of it = crescent
+  ctx.restore();
+  ctx.fillStyle="#fff"; ctx.textAlign="left"; ctx.textBaseline="alphabetic";
+  [[22,cx+18,cy-6],[28,cx+38,cy-30],[36,cx+58,cy-56]].forEach(([sz,zx,zy])=>{ ctx.font=`900 ${sz}px ${FF.mont}`; ctx.fillText("z",zx,zy); });
+  // tag
+  ctx.font=`900 26px ${FF.mont}`; setLS(ctx,3); const tw=ctx.measureText(L.label).width+36; setLS(ctx,0);
+  rr(ctx,380,y+16,tw,42,21); ctx.fillStyle=L.tagBg; ctx.fill();
+  ctx.fillStyle=L.tagFg; ctx.textBaseline="middle"; setLS(ctx,3); ctx.fillText(L.label,398,y+38); setLS(ctx,0);
+  // message
+  const maxW=620, f=sz=>`900 ${sz}px ${FF.mont}`;
+  const t1=s.offTitle||"", t2=s.offSub||"";
+  const s1=fit(ctx,t1,f,46,maxW,24); ctx.font=f(s1); ctx.fillStyle="#fff"; ctx.textBaseline="alphabetic"; ctx.fillText(t1,380,y+62+s1*0.9);
+  if(t2){ const s2=fit(ctx,t2,s=>`800 ${s}px ${FF.mont}`,32,maxW,18); ctx.fillStyle=L.line2; ctx.fillText(t2,380,y+62+s1*1.05+s2*0.95); }
+  if(s.offNote){ fit(ctx,s.offNote,sz=>`400 ${sz}px ${FF.pop}`,22,maxW,14); ctx.fillStyle=C.soft; ctx.textBaseline="middle"; ctx.fillText(s.offNote,380,y+188); }
 }
 async function drawTicket(ctx,i,meal,combo,times){
   const L=LY.tickets[i], y=L.y, x=40, w=1000, h=LY.ticketH;
@@ -638,7 +681,7 @@ function drawCallout(ctx,text){
   ctx.restore();
 }
 function wrapText(ctx,text,maxW){ const out=[]; String(text).split("\n").forEach(par=>{ let cur=""; par.split(/\s+/).filter(Boolean).forEach(wd=>{ const t=cur?cur+" "+wd:wd; if(ctx.measureText(t).width<=maxW||!cur) cur=t; else { out.push(cur); cur=wd; } }); if(cur) out.push(cur); }); return out; }
-function drawThali(ctx,L,img,name,price,fixed,lunch,dinner){
+function drawThali(ctx,L,img,name,price,fixed,lunch,dinner,dinnerOff){
   const x=40, w=1000, y=L.y, h=L.h;
   rr(ctx,x+2,y+2,w-4,h-4,26); ctx.fillStyle=C.card; ctx.fill();
   ctx.save(); rr(ctx,x+2,y+2,w-4,h-4,26); ctx.clip(); ctx.beginPath(); ctx.rect(x,y,334,h); ctx.clip();
@@ -661,6 +704,11 @@ function drawThali(ctx,L,img,name,price,fixed,lunch,dinner){
     rr(ctx,cx,cy,cw,L.colsH,16); ctx.fillStyle=C.ink; ctx.fill();
     ctx.font=`900 19px ${FF.mont}`; setLS(ctx,2); ctx.fillStyle=colr; ctx.textBaseline="middle"; ctx.fillText(label,cx+14,cy+20); setLS(ctx,0);
     ctx.fillStyle="#fff";
+    if(ix===1 && dinnerOff){
+      const lines=String(S().offThali||"").split("\n").map(t=>t.trim()).filter(Boolean).slice(0,3);
+      lines.forEach((t,k)=>{ fit(ctx,t,s=>`${k?600:800} ${s}px ${FF.mont}`,k?21:25,cw-28,14); ctx.fillStyle=k?C.soft:"#fff"; ctx.fillText(t,cx+14,cy+54+k*33); });
+      return;
+    }
     const shown=items.filter(Boolean);
     if(!shown.length){ ctx.font=`600 20px ${FF.mont}`; ctx.fillStyle=C.soft; ctx.fillText("—",cx+14,cy+54); }
     shown.forEach((t,k)=>{ fit(ctx,t,s=>`800 ${s}px ${FF.mont}`,25,cw-28,15); ctx.fillText(t,cx+14,cy+54+k*35); });
@@ -694,14 +742,16 @@ async function renderMenu(){
   const ctx=cv.getContext("2d"); ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high"; ctx.setTransform(scale,0,0,scale,0,0);
   ctx.drawImage(assetImgs.background,0,0,W,H);
   drawDate(ctx,date);
-  for(let i=0;i<2;i++){ const m=MEALS[i], c=comboOf(m); if(!c) notes.push(`No ${m} combo chosen.`);
+  const off=!!draft.dinnerOff;
+  for(let i=0;i<2;i++){ const m=MEALS[i]; if(i===1 && off){ drawOffTicket(ctx,1); continue; }
+    const c=comboOf(m); if(!c) notes.push(`No ${m} combo chosen.`);
     else [c.main,c.side].filter(Boolean).forEach(n=>{ if(!getPhoto(n)) notes.push(`${n} has no photo yet (shown as a placeholder).`); });
     await drawTicket(ctx,i,m,c,i?s.dinnerTimes:s.lunchTimes); }
   if($("#calloutOn").checked) drawCallout(ctx,$("#callout").value.trim());
   const L=draft.lunch, D=draft.dinner;
-  drawThali(ctx,LY.anna,assetImgs.tray_anna,"Annapoorna Thali",s.annaPrice,s.annaFixed,[L.annaSabzi,L.annaDal],[D.annaSabzi,D.annaDal]);
-  drawThali(ctx,LY.sampo,assetImgs.tray_sampo,"Sampoorna Thali",s.sampoPrice,s.sampoFixed,[L.sampoS1,L.sampoS2,L.sampoDal],[D.sampoS1,D.sampoS2,D.sampoDal]);
-  MEALS.forEach(m=>{ const t=draft[m]; if(!t.annaSabzi&&!t.annaDal) notes.push(`Annapoorna ${m} items are empty.`); });
+  drawThali(ctx,LY.anna,assetImgs.tray_anna,"Annapoorna Thali",s.annaPrice,s.annaFixed,[L.annaSabzi,L.annaDal],[D.annaSabzi,D.annaDal],off);
+  drawThali(ctx,LY.sampo,assetImgs.tray_sampo,"Sampoorna Thali",s.sampoPrice,s.sampoFixed,[L.sampoS1,L.sampoS2,L.sampoDal],[D.sampoS1,D.sampoS2,D.sampoDal],off);
+  MEALS.forEach(m=>{ if(m==="dinner"&&off) return; const t=draft[m]; if(!t.annaSabzi&&!t.annaDal) notes.push(`Annapoorna ${m} items are empty.`); });
   drawUSP(ctx,s.usp);
   if(!fontsLoaded) notes.push("The menu fonts didn't load, so standard fonts were used.");
   return {canvas:cv,notes};
@@ -717,7 +767,7 @@ async function generate(){
     const {canvas,notes}=await renderMenu();
     lastBlob=await new Promise(r=>canvas.toBlob(r,"image/jpeg",0.92));
     lastFileName=`HungerBuster-Combos-${date}.jpg`;
-    const hist=ls.get("hist",{})||{}; hist[date]={lunch:draft.lunch.mode==="named"?draft.lunch.named:null,dinner:draft.dinner.mode==="named"?draft.dinner.named:null,
+    const hist=ls.get("hist",{})||{}; hist[date]={lunch:draft.lunch.mode==="named"?draft.lunch.named:null,dinner:(!draft.dinnerOff&&draft.dinner.mode==="named")?draft.dinner.named:null,
       lunchLabel:(comboOf("lunch")||{}).main||"",dinnerLabel:(comboOf("dinner")||{}).main||""};
     const keys=Object.keys(hist).sort(); while(keys.length>120) delete hist[keys.shift()]; ls.set("hist",hist);
     const url=URL.createObjectURL(lastBlob); const img=$("#outImg"); if(img.dataset.url) URL.revokeObjectURL(img.dataset.url); img.dataset.url=url; img.src=url;
@@ -828,9 +878,9 @@ function editItem(d,{after}={}){
 }
 
 /* ================= settings view ================= */
-const SFIELDS=["comboPrice","annaPrice","sampoPrice","annaFixed","sampoFixed","lunchTimes","dinnerTimes","callouts","usp","hbcRepo"];
+const SFIELDS=["comboPrice","annaPrice","sampoPrice","annaFixed","sampoFixed","lunchTimes","dinnerTimes","callouts","usp","hbcRepo","offTitle","offSub","offNote","offThali"];
 function fillSettings(){ const s=S(); SFIELDS.forEach(k=>{ const el=$("#s_"+k); el.value=Array.isArray(s[k])?s[k].join("\n"):s[k]; }); }
-function readSettings(){ const o={}; SFIELDS.forEach(k=>{ const v=$("#s_"+k).value; o[k]=(k==="callouts"||k==="usp")?v.split("\n").map(t=>t.trim()).filter(Boolean):/Price$/.test(k)?(parseInt(v,10)||DEFAULT_SETTINGS[k]):(k==="sampoFixed"?v.trim():tidy(v)); }); return o; }
+function readSettings(){ const o={}; SFIELDS.forEach(k=>{ const v=$("#s_"+k).value; o[k]=(k==="callouts"||k==="usp")?v.split("\n").map(t=>t.trim()).filter(Boolean):/Price$/.test(k)?(parseInt(v,10)||DEFAULT_SETTINGS[k]):((k==="sampoFixed"||k==="offThali")?v.trim():tidy(v)); }); return o; }
 async function renderAssets(){
   const box=$("#assetList"); box.innerHTML="";
   for(const n of Object.keys(DEFAULT_ASSETS)){
@@ -991,10 +1041,11 @@ async function init(){
   const today=todayISO(); $("#date").value=today;
   const saved=ls.get("draft",null);
   draft={lunch:newMeal(),dinner:newMeal(),callout:"",calloutOn:true,date:today};
-  if(saved && saved.date===today){ draft={...draft,...saved}; MEALS.forEach(m=>fillMeal(m,saved[m])); $("#callout").value=saved.callout||calloutFor(today); $("#calloutOn").checked=saved.calloutOn!==false;
+  if(saved && saved.date===today){ draft={...draft,...saved}; setDinnerOff(saved.dinnerOff!==undefined?saved.dinnerOff:isSunday(today)); MEALS.forEach(m=>fillMeal(m,saved[m])); $("#callout").value=saved.callout||calloutFor(today); $("#calloutOn").checked=saved.calloutOn!==false;
     const h=readHbcMenu(); $("#hbcStatus").className="src"; $("#hbcStatus").innerHTML=h&&h.day===today?"✅ Using today's HBC menu. Tap Load again if you changed it in HBC.":"Your dishes from earlier today are kept. Tap Load to refresh them from HBC."; }
-  else { MEALS.forEach(m=>fillMeal(m,{})); $("#callout").value=calloutFor(today); loadFromHbc({quiet:true}); }
-  $("#date").onchange=()=>{ $("#callout").value=calloutFor($("#date").value); MEALS.forEach(m=>refreshMeal(m)); saveDraft(); };
+  else { MEALS.forEach(m=>fillMeal(m,{})); setDinnerOff(isSunday(today)); $("#callout").value=calloutFor(today); loadFromHbc({quiet:true}); }
+  $("#dinnerOff").onchange=()=>{ setDinnerOff($("#dinnerOff").checked); saveDraft(); };
+  $("#date").onchange=()=>{ $("#callout").value=calloutFor($("#date").value); setDinnerOff(isSunday($("#date").value)); MEALS.forEach(m=>refreshMeal(m)); saveDraft(); };
   $("#hbcLoad").onclick=()=>loadFromHbc();
   $("#nextCallout").onclick=()=>{ const q=S().callouts; const i=q.indexOf($("#callout").value); $("#callout").value=q[(i+1+q.length)%q.length]||""; saveDraft(); };
   $("#callout").oninput=saveDraft; $("#calloutOn").onchange=saveDraft;
@@ -1013,7 +1064,7 @@ async function init(){
   if(restored) setTimeout(()=>toast(`Brought back ${restored} item${restored>1?"s":""} from library.json`,5000),800);
   if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
-window.__cmb={generate,renderMenu,saveRec,loadFromHbc,get draft(){return draft},get lastBlob(){return lastBlob},store,refreshMeal,setMode};
+window.__cmb={setDinnerOff,generate,renderMenu,saveRec,loadFromHbc,get draft(){return draft},get lastBlob(){return lastBlob},store,refreshMeal,setMode};
 init();
 </script>
 </body>
